@@ -78,6 +78,10 @@ public sealed class BufferEngine : IDisposable
         // and Windows terminates ffmpeg — no orphaned capture left recording the screen.
         try { _job.Assign(_proc.Handle); } catch { }
 
+        // Gaming-first: let the game's threads win the CPU. ffmpeg's CPU work is light (mux/handoff;
+        // the encode is on the GPU), so BelowNormal never starves capture but yields under load.
+        try { _proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+
         // Drain stderr so ffmpeg never blocks on a full pipe.
         _ = Task.Run(() => DrainStdErr(_proc));
 

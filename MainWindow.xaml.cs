@@ -94,8 +94,8 @@ public partial class MainWindow : Window
     {
         bool native = _settings.Settings.Resolution == "native";
         VideoHint.Text = native
-            ? "Native stays fully on the GPU. File size follows the bitrate, not the resolution."
-            : "Scaled modes downscale on the CPU for correct colors (a little more CPU than Native).";
+            ? "Native is lightest for gaming — capture + encode stay fully on the GPU, nothing on the CPU. Size follows bitrate, not resolution."
+            : "Scaled modes downscale on the CPU (some CPU + memory-copy cost). For maximum in-game FPS, use Native.";
     }
 
     private void LoadSettingsIntoUi()
