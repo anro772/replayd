@@ -1,0 +1,11 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+
+# Distribution artifacts
+installer/Output/
+
+# Bundled ffmpeg binary (~200 MB) — fetch a gyan.dev full build separately, see README
+ffmpeg/

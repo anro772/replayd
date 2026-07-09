@@ -1,0 +1,191 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Replayd.Services;
+
+public enum GpuVendor { Amd, Nvidia, Other }
+
+/// <summary>
+/// Picks the capture/encode pipeline for the machine's GPU and builds the ffmpeg video args.
+///
+/// Color: the desktop is full-range RGB. AMD's av1_amf converts BGRA→YUV correctly on its own, so
+/// on AMD at native resolution we stay fully on the GPU (ddagrab→av1_amf). Every other path
+/// (any scaling, or NVIDIA/CPU encoders that can't take D3D11 frames) does an explicit, color-correct
+/// full→limited conversion on the CPU (scale ... in_range=full:out_range=limited). We never use
+/// scale_d3d11 — it does a wrong range conversion that crushes the blacks.
+/// </summary>
+public sealed class EncoderProfile
+{
+    public GpuVendor Vendor { get; }
+    public string VideoCodec { get; }         // e.g. av1_amf, av1_nvenc, hevc_nvenc, libx264
+    public string Description { get; }         // e.g. "AMD · AV1 (AMF)"
+    private enum Family { Amf, Nvenc, Software }
+    private readonly Family _family;
+
+    private EncoderProfile(GpuVendor vendor, string codec, Family family, string desc)
+    {
+        Vendor = vendor; VideoCodec = codec; _family = family; Description = desc;
+    }
+
+    private static EncoderProfile? _current;
+    public static EncoderProfile Current => _current ??= Detect();
+
+    private static EncoderProfile Detect()
+    {
+        var vendor = DetectVendor();
+        var have = ProbeEncoders();
+
+        string[] prefs = vendor switch
+        {
+            GpuVendor.Nvidia => new[] { "av1_nvenc", "hevc_nvenc", "h264_nvenc", "libx264" },
+            GpuVendor.Amd    => new[] { "av1_amf", "hevc_amf", "h264_amf", "libx264" },
+            _                => new[] { "libx264" },
+        };
+        string codec = prefs.FirstOrDefault(have.Contains) ?? "libx264";
+
+        var family = codec.EndsWith("_amf") ? Family.Amf
+                   : codec.EndsWith("_nvenc") ? Family.Nvenc
+                   : Family.Software;
+
+        string codecShort = codec.Split('_')[0].ToUpperInvariant(); // AV1 / HEVC / H264 / LIBX264
+        if (codecShort == "LIBX264") codecShort = "H.264";
+        string vendorName = vendor switch { GpuVendor.Nvidia => "NVIDIA", GpuVendor.Amd => "AMD", _ => "Software" };
+        string api = family switch { Family.Amf => "AMF", Family.Nvenc => "NVENC", _ => "x264" };
+        return new EncoderProfile(vendor, codec, family, $"{vendorName} · {codecShort} ({api})");
+    }
+
+    // ---- video args ----
+
+    private static (int w, int h)? TargetDims(string resolution) => resolution switch
+    {
+        "1080p" => (1920, 1080),
+        "720p"  => (1280, 720),
+        _       => null, // native
+    };
+
+    /// <summary>The -filter_complex graph that produces the [v] pad.</summary>
+    public string VideoFilter(AppSettings s)
+    {
+        int mon = Math.Max(0, s.MonitorIndex);
+        int fps = Math.Clamp(s.Fps, 24, 240);
+        var dims = TargetDims(s.Resolution);
+        string src = $"ddagrab=output_idx={mon}:framerate={fps}";
+
+        // AMD, native res: keep D3D11 BGRA on the GPU straight into av1_amf (color-correct).
+        if (_family == Family.Amf && dims is null)
+            return $"{src}[v]";
+
+        // Everything else: download, convert full→limited (color-correct), optionally resize.
+        string conv = dims is { } d
+            ? $"scale={d.w}:{d.h}:in_range=full:out_range=limited:flags=bilinear"
+            : "scale=iw:ih:in_range=full:out_range=limited";
+        return $"{src},hwdownload,format=bgra,{conv},format=nv12[v]";
+    }
+
+    /// <summary>The -c:v ... rate-control, GOP and color-tag args (video only).</summary>
+    public IEnumerable<string> VideoCodecArgs(AppSettings s)
+    {
+        int fps = Math.Clamp(s.Fps, 24, 240);
+        int seg = Math.Clamp(s.SegmentSeconds, 1, 10);
+        int gop = fps * seg;
+        long bitrate = (long)Math.Clamp(s.BitrateMbps, 2, 200) * 1_000_000;
+        long maxrate = (long)(bitrate * 1.5);
+
+        yield return "-c:v"; yield return VideoCodec;
+        switch (_family)
+        {
+            case Family.Amf:
+                yield return "-usage"; yield return "lowlatency";
+                yield return "-rc"; yield return "vbr_latency";
+                yield return "-b:v"; yield return bitrate.ToString();
+                yield return "-maxrate"; yield return maxrate.ToString();
+                break;
+            case Family.Nvenc:
+                yield return "-preset"; yield return "p5";
+                yield return "-tune"; yield return "ll";        // low-latency, good for a replay buffer
+                yield return "-rc"; yield return "vbr";
+                yield return "-b:v"; yield return bitrate.ToString();
+                yield return "-maxrate"; yield return maxrate.ToString();
+                break;
+            default: // libx264
+                yield return "-preset"; yield return "veryfast";
+                yield return "-b:v"; yield return bitrate.ToString();
+                yield return "-maxrate"; yield return maxrate.ToString();
+                yield return "-bufsize"; yield return (maxrate * 2).ToString();
+                yield return "-pix_fmt"; yield return "yuv420p";
+                break;
+        }
+        yield return "-g"; yield return gop.ToString();
+        // Tag the stream so players interpret the limited-range BT.709 output correctly.
+        yield return "-color_range"; yield return "tv";
+        yield return "-colorspace"; yield return "bt709";
+        yield return "-color_primaries"; yield return "bt709";
+        yield return "-color_trc"; yield return "bt709";
+    }
+
+    // ---- detection ----
+
+    private static HashSet<string> ProbeEncoders()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            var exe = FfmpegLocator.Resolve();
+            if (exe is null) return set;
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            psi.ArgumentList.Add("-hide_banner");
+            psi.ArgumentList.Add("-encoders");
+            using var p = Process.Start(psi);
+            if (p is null) return set;
+            string outp = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(4000);
+            foreach (var name in new[] { "av1_amf", "hevc_amf", "h264_amf", "av1_nvenc", "hevc_nvenc", "h264_nvenc", "libx264" })
+                if (outp.Contains(" " + name + " ")) set.Add(name);
+        }
+        catch { }
+        return set;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DISPLAY_DEVICE
+    {
+        public int cb;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+        public int StateFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevices(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+
+    private const int DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x1;
+
+    private static GpuVendor DetectVendor()
+    {
+        try
+        {
+            for (uint i = 0; ; i++)
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0) continue;
+                var name = dd.DeviceString?.ToUpperInvariant() ?? "";
+                if (name.Contains("NVIDIA") || name.Contains("GEFORCE") || name.Contains("RTX") || name.Contains("GTX"))
+                    return GpuVendor.Nvidia;
+                if (name.Contains("AMD") || name.Contains("RADEON"))
+                    return GpuVendor.Amd;
+            }
+        }
+        catch { }
+        // If the display adapter didn't identify, fall back to whichever hardware encoder exists.
+        var have = ProbeEncoders();
+        if (have.Contains("av1_amf") || have.Contains("hevc_amf")) return GpuVendor.Amd;
+        if (have.Contains("av1_nvenc") || have.Contains("hevc_nvenc")) return GpuVendor.Nvidia;
+        return GpuVendor.Other;
+    }
+}

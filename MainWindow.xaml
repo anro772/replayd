@@ -1,0 +1,329 @@
+<Window x:Class="Replayd.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Replayd"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Replayd" Height="820" Width="720"
+        MinHeight="640" MinWidth="620"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None" ResizeMode="CanResize"
+        Background="{StaticResource BgBrush}"
+        TextOptions.TextFormattingMode="Display"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource TextBrush}">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="54" ResizeBorderThickness="6" CornerRadius="0"
+                            GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <!-- window edge -->
+    <Border BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="54" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- faint amber glow bleeding from the top (the standby lamp), decorative -->
+            <Border Grid.RowSpan="2" IsHitTestVisible="False" Height="360" VerticalAlignment="Top">
+                <Border.Background>
+                    <RadialGradientBrush GradientOrigin="0.5,0" Center="0.5,0" RadiusX="0.8" RadiusY="1.0">
+                        <GradientStop Color="#14FFB020" Offset="0" />
+                        <GradientStop Color="#00FFB020" Offset="1" />
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <!-- ============ Custom title bar (draggable via WindowChrome caption) ============ -->
+            <Grid Grid.Row="0" Background="{StaticResource TitleBarBrush}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
+                    <TextBlock Text="REPLAYD" FontFamily="Bahnschrift SemiBold, Bahnschrift, Segoe UI Semibold"
+                               FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="·" Margin="9,0" FontSize="18" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="instant replay" VerticalAlignment="Center" FontSize="12.5"
+                               Foreground="{StaticResource MutedBrush}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch">
+                    <Border x:Name="StatePill" VerticalAlignment="Center" Margin="0,0,10,0"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            CornerRadius="999" Padding="11,4" Background="#0FFFFFFF"
+                            BorderBrush="{StaticResource BorderHiBrush}" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="StateDot" Width="8" Height="8" Fill="{StaticResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock x:Name="StatePillText" Text="STANDBY" FontFamily="Bahnschrift, Segoe UI"
+                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextDimBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Button x:Name="MinButton" Style="{StaticResource CaptionButton}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Min_Click" ToolTip="Minimize">
+                        <Path Width="11" Height="11" Stretch="None" VerticalAlignment="Center" HorizontalAlignment="Center"
+                              StrokeThickness="1.3" SnapsToDevicePixels="True" Data="M0,6 H11"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                    <Button x:Name="CloseButton" Style="{StaticResource CloseButton}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click" ToolTip="Hide to tray">
+                        <Path Width="11" Height="11" Stretch="None" VerticalAlignment="Center" HorizontalAlignment="Center"
+                              StrokeThickness="1.3" Data="M0,0 L11,11 M11,0 L0,11"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- ============ Content ============ -->
+            <Grid Grid.Row="1" Margin="22,8,22,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Hero: capture console -->
+                <Border Grid.Row="0" Style="{StaticResource Card}" Padding="22" Margin="0,0,0,16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button x:Name="ArmButton" Grid.Column="0" Click="Arm_Click" Cursor="Hand"
+                                    Width="150" Height="66">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="ab" CornerRadius="12" Background="#0FFFFFFF"
+                                                BorderBrush="{StaticResource BorderHiBrush}" BorderThickness="1.5">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Ellipse x:Name="RecDot" Width="13" Height="13" Fill="{StaticResource MutedBrush}"
+                                                         Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                <TextBlock x:Name="ArmLabel" Text="ARM" FontFamily="Bahnschrift, Segoe UI"
+                                                           FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                           Foreground="{StaticResource TextBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ab" Property="Background" Value="#18FFFFFF" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="22,0,0,0">
+                                <TextBlock Text="HOLDING LAST" Style="{StaticResource Eyebrow}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="HoldingText" Text="0:30" FontFamily="Consolas, Cascadia Mono"
+                                               FontSize="30" Foreground="{StaticResource AccentBrush}" />
+                                    <TextBlock x:Name="HoldingUnit" Text="seconds" VerticalAlignment="Bottom" Margin="10,0,0,6"
+                                               FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <TextBlock Text="SAVE CLIP" Style="{StaticResource Eyebrow}" HorizontalAlignment="Right" />
+                                <Button x:Name="HotkeyButton" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
+                                        Padding="12,7" Click="Hotkey_Click" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="HotkeyText" Text="Ctrl + Alt + F10"
+                                               FontFamily="Consolas, Cascadia Mono" FontSize="13"
+                                               Foreground="{StaticResource AccentBrush}" />
+                                </Button>
+                                <TextBlock x:Name="HotkeyHint" Text="click to rebind" FontSize="10.5"
+                                           Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,3,2,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Buffer gauge: right = NOW, left = X seconds ago. The amber fill is how much
+                             footage is actually held right now; it grows from NOW until the buffer is full. -->
+                        <Border Height="46" CornerRadius="9" Background="{StaticResource InsetBrush}"
+                                BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1" ClipToBounds="True">
+                            <Grid x:Name="BufferStripGrid">
+                                <!-- buffered fill, anchored at NOW (right), growing toward older (left) -->
+                                <Border x:Name="BufferFill" HorizontalAlignment="Right" Width="0" Opacity="0">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#1EFFB020" Offset="0" />
+                                            <GradientStop Color="#4FFFB020" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <!-- the "oldest held" boundary edge -->
+                                    <Rectangle Width="2" HorizontalAlignment="Left" Fill="#88FFB020" />
+                                </Border>
+                                <!-- evenly spaced time ticks -->
+                                <Rectangle>
+                                    <Rectangle.Fill>
+                                        <DrawingBrush TileMode="Tile" Viewport="0,0,52,46" ViewportUnits="Absolute" Opacity="0.5">
+                                            <DrawingBrush.Drawing>
+                                                <GeometryDrawing>
+                                                    <GeometryDrawing.Geometry>
+                                                        <RectangleGeometry Rect="0,0,1,46" />
+                                                    </GeometryDrawing.Geometry>
+                                                    <GeometryDrawing.Brush>
+                                                        <SolidColorBrush Color="#18FFFFFF" />
+                                                    </GeometryDrawing.Brush>
+                                                </GeometryDrawing>
+                                            </DrawingBrush.Drawing>
+                                        </DrawingBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                                <!-- window-length label at the far (oldest) edge -->
+                                <TextBlock x:Name="StripStartLabel" Text="−1:00" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                           Margin="11,0,0,0" FontFamily="Consolas, Cascadia Mono" FontSize="10.5"
+                                           Foreground="{StaticResource MutedBrush}" />
+                                <!-- NOW marker -->
+                                <Rectangle Width="2" HorizontalAlignment="Right" Margin="0,0,44,0" Fill="{StaticResource AccentDimBrush}" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Margin="0,0,12,0">
+                                    <Ellipse x:Name="StripRecDot" Width="9" Height="9" Fill="{StaticResource LiveBrush}"
+                                             VerticalAlignment="Center" Margin="0,0,7,0" Opacity="0" />
+                                    <TextBlock x:Name="StripEdgeText" Text="NOW" FontFamily="Bahnschrift, Segoe UI"
+                                               FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <!-- capture flash -->
+                                <Border x:Name="CaptureFlash" Background="#FFB020" Opacity="0" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <TextBlock x:Name="StripCaption" Text="Buffer is off. Arm it to start holding the last few seconds."
+                                   FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="2,9,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Settings -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,0,8,0">
+                    <StackPanel>
+
+                        <!-- Buffer length -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="BUFFER LENGTH" Style="{StaticResource Eyebrow}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="BufferLenValue" Text="30 s" HorizontalAlignment="Right"
+                                               FontFamily="Consolas, Cascadia Mono" Foreground="{StaticResource AccentBrush}" FontSize="14" />
+                                </Grid>
+                                <TextBlock Text="How many seconds Replayd keeps ready to save."
+                                           FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,10" />
+                                <Slider x:Name="BufferLenSlider" Minimum="5" Maximum="300" SmallChange="5" LargeChange="15"
+                                        ValueChanged="BufferLen_Changed" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Content="15s" Style="{StaticResource GhostButton}" Padding="12,5" Margin="0,0,8,0" Tag="15" Click="BufferPreset_Click" />
+                                    <Button Content="30s" Style="{StaticResource GhostButton}" Padding="12,5" Margin="0,0,8,0" Tag="30" Click="BufferPreset_Click" />
+                                    <Button Content="60s" Style="{StaticResource GhostButton}" Padding="12,5" Margin="0,0,8,0" Tag="60" Click="BufferPreset_Click" />
+                                    <Button Content="120s" Style="{StaticResource GhostButton}" Padding="12,5" Tag="120" Click="BufferPreset_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Video -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <TextBlock Text="VIDEO" Style="{StaticResource Eyebrow}" VerticalAlignment="Center" />
+                                    <Border HorizontalAlignment="Right" CornerRadius="999" Padding="9,2"
+                                            Background="#14FFB020" BorderBrush="{StaticResource AccentDimBrush}" BorderThickness="1">
+                                        <TextBlock x:Name="EncoderBadge" Text="—" FontFamily="Bahnschrift, Segoe UI"
+                                                   FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                                    </Border>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="14" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Resolution" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,0,0,6" />
+                                        <ComboBox x:Name="ResolutionCombo" SelectionChanged="Capture_Changed" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Frame rate" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,0,0,6" />
+                                        <ComboBox x:Name="FpsCombo" SelectionChanged="Capture_Changed" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Capture monitor" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,14,0,6" />
+                                <ComboBox x:Name="MonitorCombo" SelectionChanged="Capture_Changed" />
+                                <Grid Margin="0,16,0,4">
+                                    <TextBlock Text="Bitrate" FontSize="12" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="BitrateValue" Text="15 Mbps" HorizontalAlignment="Right"
+                                               FontFamily="Consolas, Cascadia Mono" Foreground="{StaticResource AccentBrush}" FontSize="13" />
+                                </Grid>
+                                <Slider x:Name="BitrateSlider" Minimum="2" Maximum="80" SmallChange="1" LargeChange="5"
+                                        ValueChanged="Bitrate_Changed" />
+                                <TextBlock x:Name="VideoHint"
+                                           Text="Native stays fully on the GPU. File size follows the bitrate, not the resolution."
+                                           FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Audio -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="AUDIO" Style="{StaticResource Eyebrow}" Margin="0,0,0,12" />
+                                <TextBlock Text="Microphone" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,0,0,6" />
+                                <ComboBox x:Name="MicCombo" SelectionChanged="Capture_Changed" />
+                                <Grid Margin="0,16,0,4">
+                                    <TextBlock Text="Desktop volume" FontSize="12" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DesktopVolValue" Text="100%" HorizontalAlignment="Right"
+                                               FontFamily="Consolas, Cascadia Mono" Foreground="{StaticResource AccentBrush}" FontSize="13" />
+                                </Grid>
+                                <Slider x:Name="DesktopVolSlider" Minimum="0" Maximum="200" SmallChange="5" LargeChange="10"
+                                        ValueChanged="DesktopVol_Changed" />
+                                <Grid Margin="0,14,0,4">
+                                    <TextBlock Text="Mic volume" FontSize="12" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MicVolValue" Text="100%" HorizontalAlignment="Right"
+                                               FontFamily="Consolas, Cascadia Mono" Foreground="{StaticResource AccentBrush}" FontSize="13" />
+                                </Grid>
+                                <Slider x:Name="MicVolSlider" Minimum="0" Maximum="200" SmallChange="5" LargeChange="10"
+                                        ValueChanged="MicVol_Changed" />
+                                <TextBlock Text="Desktop sound and mic are mixed into one track."
+                                           FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Output -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,4">
+                            <StackPanel>
+                                <TextBlock Text="CLIPS FOLDER" Style="{StaticResource Eyebrow}" Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="OutputBox" Grid.Column="0" IsReadOnly="True" />
+                                    <Button Grid.Column="1" Content="Change" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="ChangeOutput_Click" />
+                                    <Button Grid.Column="2" Content="Open" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="OpenOutput_Click" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Footer -->
+                <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock x:Name="LastClipText" Text="No clips saved yet." FontSize="12"
+                                       Foreground="{StaticResource MutedBrush}" Cursor="Hand" MouseLeftButtonUp="LastClip_Click" />
+                        </StackPanel>
+                        <CheckBox x:Name="ArmOnLaunchToggle" Grid.Column="1" Content="Arm on launch" VerticalAlignment="Center"
+                                  Margin="0,0,18,0" Checked="ArmOnLaunch_Changed" Unchecked="ArmOnLaunch_Changed" />
+                        <CheckBox x:Name="StartupToggle" Grid.Column="2" Content="Run at startup" VerticalAlignment="Center"
+                                  Checked="Startup_Changed" Unchecked="Startup_Changed" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
