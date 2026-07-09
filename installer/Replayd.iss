@@ -10,7 +10,7 @@
 ;          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
 #define MyAppName "Replayd"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Andrei Stefan"
 #define MyAppURL "https://github.com/anro772/replayd"
 #define MyAppExeName "Replayd.exe"

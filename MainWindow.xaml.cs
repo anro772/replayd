@@ -57,6 +57,8 @@ public partial class MainWindow : Window
         // templated parts (dot/label/border) pick up the current state.
         ReflectBufferState();
         Loaded += (_, _) => ReflectBufferState();
+        // Stop rendering the gauge/animation when hidden to the tray (saves GPU while gaming).
+        IsVisibleChanged += (_, _) => UpdateLiveVisuals();
     }
 
     // ---------------- population / load ----------------
@@ -236,8 +238,22 @@ public partial class MainWindow : Window
         if (!on) _armedSince = null;
         _wasRunning = on;
 
-        if (on) { StartArmedAnimation(); _fillTimer.Start(); }
-        else { StopArmedAnimation(); _fillTimer.Stop(); }
+        UpdateLiveVisuals();
+    }
+
+    /// <summary>Run the gauge/pulse only when armed AND visible — a hidden window shouldn't render.</summary>
+    private void UpdateLiveVisuals()
+    {
+        if (_buffer.IsRunning && IsVisible)
+        {
+            StartArmedAnimation();
+            _fillTimer.Start();
+        }
+        else
+        {
+            StopArmedAnimation();
+            _fillTimer.Stop();
+        }
         UpdateGauge();
     }
 

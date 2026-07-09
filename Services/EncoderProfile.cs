@@ -97,12 +97,16 @@ public sealed class EncoderProfile
             case Family.Amf:
                 yield return "-usage"; yield return "lowlatency";
                 yield return "-rc"; yield return "vbr_latency";
+                // A replay buffer doesn't need max compression — the fast preset with no
+                // pre-analysis keeps the media engine (and power draw) light.
+                yield return "-quality"; yield return "speed";
+                yield return "-preanalysis"; yield return "false";
                 yield return "-b:v"; yield return bitrate.ToString();
                 yield return "-maxrate"; yield return maxrate.ToString();
                 break;
             case Family.Nvenc:
-                yield return "-preset"; yield return "p5";
-                yield return "-tune"; yield return "ll";        // low-latency, good for a replay buffer
+                yield return "-preset"; yield return "p4";       // fast; replay buffer, not archival
+                yield return "-tune"; yield return "ll";         // low-latency
                 yield return "-rc"; yield return "vbr";
                 yield return "-b:v"; yield return bitrate.ToString();
                 yield return "-maxrate"; yield return maxrate.ToString();
