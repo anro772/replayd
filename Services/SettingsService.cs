@@ -25,6 +25,9 @@ public sealed class AppSettings
 
     /// <summary>Video encoder preference: "auto" | "av1" | "hevc" | "h264" (mapped to the GPU's encoder).</summary>
     public string Encoder { get; set; } = "auto";
+
+    /// <summary>Capture engine: "ffmpeg" (ddagrab/Desktop Duplication) | "native" (WGC → GPU scale).</summary>
+    public string CaptureEngine { get; set; } = "ffmpeg";
     /// <summary>ddagrab output index (which monitor).</summary>
     public int MonitorIndex { get; set; } = 0;
 

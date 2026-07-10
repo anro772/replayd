@@ -14,7 +14,7 @@ public partial class App : System.Windows.Application
     private const string ShowSignalName = @"Local\Replayd.Show.v1";
 
     private SettingsService _settings = null!;
-    private BufferEngine _buffer = null!;
+    private ICaptureEngine _buffer = null!;
     private HotkeyService _hotkey = null!;
     private MainWindow _window = null!;
     private Forms.NotifyIcon _tray = null!;
@@ -28,6 +28,28 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Dev hooks (Stage 2 correctness gates), result written to %TEMP%\replayd_captest.log:
+        //   --wgctest  <png>          capture one WGC frame → PNG
+        //   --scaletest <raw> <w> <h> capture → GPU scale to NV12 → raw file
+        int gi = Array.FindIndex(e.Args, a => a.Equals("--wgctest", StringComparison.OrdinalIgnoreCase));
+        int si = Array.FindIndex(e.Args, a => a.Equals("--scaletest", StringComparison.OrdinalIgnoreCase));
+        int ni = Array.FindIndex(e.Args, a => a.Equals("--nativetest", StringComparison.OrdinalIgnoreCase));
+        if (gi >= 0 || si >= 0 || ni >= 0)
+        {
+            string log = Path.Combine(Path.GetTempPath(), "replayd_captest.log");
+            string result;
+            try
+            {
+                if (gi >= 0) result = Services.Capture.CaptureTests.GrabFrame(e.Args[gi + 1]);
+                else if (si >= 0) result = Services.Capture.CaptureTests.ScaleToNv12(e.Args[si + 1], int.Parse(e.Args[si + 2]), int.Parse(e.Args[si + 3]));
+                else result = Services.Capture.CaptureTests.NativeRun(int.Parse(e.Args[ni + 1]));
+            }
+            catch (Exception ex) { result = "HOOK-EX " + ex; }
+            try { File.WriteAllText(log, result); } catch { }
+            Shutdown();
+            return;
+        }
 
         _singleInstance = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -65,14 +87,14 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _buffer = new BufferEngine(_settings);
-        _buffer.StateChanged += () => Dispatcher.Invoke(OnBufferStateChanged);
+        _buffer = MakeEngine();
+        _buffer.StateChanged += OnEngineStateChanged;
 
         _hotkey = new HotkeyService();
         _hotkey.Pressed += () => Dispatcher.Invoke(SaveClip);
         _hotkey.Register(_settings.Settings.HotkeyMods, _settings.Settings.HotkeyVk);
 
-        _window = new MainWindow(_settings, _buffer, SaveClip, _hotkey);
+        _window = new MainWindow(_settings, _buffer, SaveClip, _hotkey, RebuildEngine);
         SetupTray();
 
         if (_settings.Settings.StartBufferOnLaunch)
@@ -82,6 +104,28 @@ public partial class App : System.Windows.Application
 
         if (!startMinimized)
             _window.Show();
+    }
+
+    private ICaptureEngine MakeEngine() =>
+        _settings.Settings.CaptureEngine == "native"
+            ? new Services.Capture.NativeBufferEngine(_settings)
+            : new BufferEngine(_settings);
+
+    private void OnEngineStateChanged() => Dispatcher.Invoke(OnBufferStateChanged);
+
+    /// <summary>Swap the capture engine (e.g. ffmpeg ↔ native WGC) when the setting changes.</summary>
+    public void RebuildEngine()
+    {
+        bool wasRunning = _buffer.IsRunning;
+        _buffer.StateChanged -= OnEngineStateChanged;
+        try { _buffer.Stop(); } catch { }
+        try { _buffer.Dispose(); } catch { }
+
+        _buffer = MakeEngine();
+        _buffer.StateChanged += OnEngineStateChanged;
+        _window.SetEngine(_buffer);
+        if (wasRunning) _buffer.Start();
+        OnBufferStateChanged();
     }
 
     private void SetupTray()

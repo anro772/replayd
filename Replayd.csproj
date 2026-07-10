@@ -2,9 +2,12 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <!-- windows10 TFM enables the Windows.Graphics.Capture (WGC) WinRT projections for the native engine. -->
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.18362.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Replayd</RootNamespace>
@@ -37,6 +40,8 @@
   <ItemGroup>
     <!-- WASAPI desktop-loopback + microphone capture and resampling. -->
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <!-- Native capture engine (Stage 2): D3D11 device + Video Processor + DXGI interop. -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
   </ItemGroup>
 
   <ItemGroup>

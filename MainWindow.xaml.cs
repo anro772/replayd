@@ -17,9 +17,10 @@ public partial class MainWindow : Window
     private const string MicOff = "__off__";
 
     private readonly SettingsService _settings;
-    private readonly BufferEngine _buffer;
+    private ICaptureEngine _buffer;
     private readonly Action _saveClip;
     private readonly HotkeyService _hotkey;
+    private readonly Action _rebuildEngine;
 
     private bool _loading = true;
     private bool _capturingHotkey;
@@ -30,12 +31,13 @@ public partial class MainWindow : Window
 
     private Storyboard? _pulseStory;
 
-    public MainWindow(SettingsService settings, BufferEngine buffer, Action saveClip, HotkeyService hotkey)
+    public MainWindow(SettingsService settings, ICaptureEngine buffer, Action saveClip, HotkeyService hotkey, Action rebuildEngine)
     {
         _settings = settings;
         _buffer = buffer;
         _saveClip = saveClip;
         _hotkey = hotkey;
+        _rebuildEngine = rebuildEngine;
         InitializeComponent();
 
         _restartDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
@@ -89,7 +91,13 @@ public partial class MainWindow : Window
 
         foreach (var e in EncoderProfile.AvailableEncoders())
             EncoderCombo.Items.Add(new ComboBoxItem { Content = e.Label, Tag = e.Value });
+
+        CaptureEngineCombo.Items.Add(new ComboBoxItem { Content = "Desktop Duplication", Tag = "ffmpeg" });
+        CaptureEngineCombo.Items.Add(new ComboBoxItem { Content = "Native · WGC (beta)", Tag = "native" });
     }
+
+    /// <summary>Called by App after it swaps the capture engine.</summary>
+    public void SetEngine(ICaptureEngine engine) => _buffer = engine;
 
     private void UpdateEncoderBadge() =>
         EncoderBadge.Text = EncoderProfile.For(_settings.Settings).Description;
@@ -111,6 +119,7 @@ public partial class MainWindow : Window
         SelectByTag(MonitorCombo, s.MonitorIndex);
         SelectByTag(MicCombo, s.MicDeviceId ?? MicDefault, isMic: true);
         SelectByTag(EncoderCombo, s.Encoder);
+        SelectByTag(CaptureEngineCombo, s.CaptureEngine);
         UpdateEncoderBadge();
 
         BufferLenSlider.Value = s.BufferSeconds;
@@ -164,6 +173,14 @@ public partial class MainWindow : Window
         _settings.Settings.Encoder = (string)((ComboBoxItem)EncoderCombo.SelectedItem).Tag;
         UpdateEncoderBadge();
         ApplyCaptureChange();
+    }
+
+    private void Engine_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Settings.CaptureEngine = (string)((ComboBoxItem)CaptureEngineCombo.SelectedItem).Tag;
+        _settings.Save();
+        _rebuildEngine();   // swap ffmpeg ↔ native and restart if it was armed
     }
 
     private void BufferLen_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

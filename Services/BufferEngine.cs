@@ -8,7 +8,7 @@ namespace Replayd.Services;
 /// and desktop+mic audio (from <see cref="AudioMixer"/>) into a rotating segment ring on disk.
 /// The ring is the buffer; <see cref="ClipSaver"/> turns the newest segments into a clip.
 /// </summary>
-public sealed class BufferEngine : IDisposable
+public sealed class BufferEngine : ICaptureEngine
 {
     private readonly SettingsService _settings;
     private readonly JobObject _job = new();
