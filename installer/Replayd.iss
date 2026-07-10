@@ -10,11 +10,11 @@
 ;          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
 #define MyAppName "Replayd"
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Andrei Stefan"
 #define MyAppURL "https://github.com/anro772/replayd"
 #define MyAppExeName "Replayd.exe"
-#define MyPublishDir "..\bin\Release\net9.0-windows\win-x64\publish"
+#define MyPublishDir "..\bin\Release\net9.0-windows10.0.19041.0\win-x64\publish"
 
 [Setup]
 AppId={{7C3A9E14-2B5D-4F8A-9E21-6D0C1B7A4E33}
