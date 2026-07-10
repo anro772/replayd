@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>"native" | "1080p" | "720p". Native is fully GPU on AMD and color-correct; the scaled
     /// options do a color-correct CPU downscale (a little more CPU).</summary>
     public string Resolution { get; set; } = "native";
+
+    /// <summary>Video encoder preference: "auto" | "av1" | "hevc" | "h264" (mapped to the GPU's encoder).</summary>
+    public string Encoder { get; set; } = "auto";
     /// <summary>ddagrab output index (which monitor).</summary>
     public int MonitorIndex { get; set; } = 0;
 

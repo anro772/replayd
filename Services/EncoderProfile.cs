@@ -27,21 +27,23 @@ public sealed class EncoderProfile
         Vendor = vendor; VideoCodec = codec; _family = family; Description = desc;
     }
 
-    private static EncoderProfile? _current;
-    public static EncoderProfile Current => _current ??= Detect();
+    // Hardware detection is cached (GPU + available encoders don't change at runtime); the codec
+    // is then chosen per-call from the user's Encoder setting.
+    private static GpuVendor? _vendorCache;
+    private static HashSet<string>? _haveCache;
+    private static GpuVendor DetectedVendor => _vendorCache ??= DetectVendor();
+    private static HashSet<string> Available => _haveCache ??= ProbeEncoders();
 
-    private static EncoderProfile Detect()
+    /// <summary>Auto-picked profile (used for the badge default / callers that don't have settings).</summary>
+    public static EncoderProfile Current => For("auto");
+
+    public static EncoderProfile For(AppSettings s) => For(s.Encoder);
+
+    /// <summary>Resolves a profile for the given encoder preference ("auto" | "av1" | "hevc" | "h264").</summary>
+    public static EncoderProfile For(string? encoderPref)
     {
-        var vendor = DetectVendor();
-        var have = ProbeEncoders();
-
-        string[] prefs = vendor switch
-        {
-            GpuVendor.Nvidia => new[] { "av1_nvenc", "hevc_nvenc", "h264_nvenc", "libx264" },
-            GpuVendor.Amd    => new[] { "av1_amf", "hevc_amf", "h264_amf", "libx264" },
-            _                => new[] { "libx264" },
-        };
-        string codec = prefs.FirstOrDefault(have.Contains) ?? "libx264";
+        var vendor = DetectedVendor;
+        string codec = ResolveCodec(vendor, Available, encoderPref);
 
         var family = codec.EndsWith("_amf") ? Family.Amf
                    : codec.EndsWith("_nvenc") ? Family.Nvenc
@@ -52,6 +54,44 @@ public sealed class EncoderProfile
         string vendorName = vendor switch { GpuVendor.Nvidia => "NVIDIA", GpuVendor.Amd => "AMD", _ => "Software" };
         string api = family switch { Family.Amf => "AMF", Family.Nvenc => "NVENC", _ => "x264" };
         return new EncoderProfile(vendor, codec, family, $"{vendorName} · {codecShort} ({api})");
+    }
+
+    private static string ResolveCodec(GpuVendor vendor, HashSet<string> have, string? pref)
+    {
+        string suffix = vendor switch { GpuVendor.Amd => "_amf", GpuVendor.Nvidia => "_nvenc", _ => "" };
+        // h264_amf can't take the GPU-direct BGRA path and deadlocks the live segment muxer with the
+        // audio pipe — not offered on AMD (AV1/HEVC cover it and stay fully on the GPU).
+        if (vendor == GpuVendor.Amd && pref == "h264") pref = "auto";
+        if (suffix.Length > 0 && pref is "av1" or "hevc" or "h264")
+        {
+            string want = pref + suffix;
+            if (have.Contains(want)) return want;   // explicit, available
+        }
+        // auto (or requested codec unavailable) → best available in preference order
+        string[] order = vendor switch
+        {
+            GpuVendor.Nvidia => new[] { "av1_nvenc", "hevc_nvenc", "h264_nvenc", "libx264" },
+            GpuVendor.Amd    => new[] { "av1_amf", "hevc_amf", "h264_amf", "libx264" },
+            _                => new[] { "libx264" },
+        };
+        return order.FirstOrDefault(have.Contains) ?? "libx264";
+    }
+
+    public readonly record struct EncoderOption(string Value, string Label);
+
+    /// <summary>Encoder choices to show in the UI for this machine's GPU (Auto + available hardware codecs).</summary>
+    public static List<EncoderOption> AvailableEncoders()
+    {
+        var list = new List<EncoderOption> { new("auto", "Auto (best)") };
+        string suffix = DetectedVendor switch { GpuVendor.Amd => "_amf", GpuVendor.Nvidia => "_nvenc", _ => "" };
+        if (suffix.Length > 0)
+        {
+            if (Available.Contains("av1" + suffix)) list.Add(new("av1", "AV1"));
+            if (Available.Contains("hevc" + suffix)) list.Add(new("hevc", "HEVC"));
+            // h264_amf is excluded on AMD (can't take the GPU-direct path; stalls the live muxer).
+            if (DetectedVendor != GpuVendor.Amd && Available.Contains("h264" + suffix)) list.Add(new("h264", "H.264"));
+        }
+        return list;
     }
 
     // ---- video args ----
@@ -71,8 +111,11 @@ public sealed class EncoderProfile
         var dims = TargetDims(s.Resolution);
         string src = $"ddagrab=output_idx={mon}:framerate={fps}";
 
-        // AMD, native res: keep D3D11 BGRA on the GPU straight into av1_amf (color-correct).
-        if (_family == Family.Amf && dims is null)
+        // AMD, native res: keep D3D11 BGRA on the GPU straight into the encoder (color-correct).
+        // Only av1_amf/hevc_amf accept BGRA surfaces; h264_amf rejects them (SubmitInput error 18),
+        // so it must go through the NV12 convert path below.
+        bool bgraDirect = _family == Family.Amf && dims is null && VideoCodec is "av1_amf" or "hevc_amf";
+        if (bgraDirect)
             return $"{src}[v]";
 
         // Everything else: download, convert full→limited (color-correct), optionally resize.

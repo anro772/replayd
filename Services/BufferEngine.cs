@@ -134,7 +134,7 @@ public sealed class BufferEngine : IDisposable
     {
         int seg = Math.Clamp(s.SegmentSeconds, 1, 10);
         int wrap = (int)Math.Ceiling((double)Math.Max(s.BufferSeconds, seg) / seg) + 3;
-        var profile = EncoderProfile.Current;
+        var profile = EncoderProfile.For(s);
 
         yield return "-hide_banner";
         yield return "-loglevel"; yield return "error";

@@ -246,8 +246,21 @@
                                         <ComboBox x:Name="FpsCombo" SelectionChanged="Capture_Changed" />
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock Text="Capture monitor" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,14,0,6" />
-                                <ComboBox x:Name="MonitorCombo" SelectionChanged="Capture_Changed" />
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="14" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Capture monitor" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,0,0,6" />
+                                        <ComboBox x:Name="MonitorCombo" SelectionChanged="Capture_Changed" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" MinWidth="130">
+                                        <TextBlock Text="Encoder" FontSize="12" Foreground="{StaticResource TextDimBrush}" Margin="0,0,0,6" />
+                                        <ComboBox x:Name="EncoderCombo" SelectionChanged="Encoder_Changed" />
+                                    </StackPanel>
+                                </Grid>
                                 <Grid Margin="0,16,0,4">
                                     <TextBlock Text="Bitrate" FontSize="12" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
                                     <TextBlock x:Name="BitrateValue" Text="15 Mbps" HorizontalAlignment="Right"

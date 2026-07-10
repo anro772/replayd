@@ -87,8 +87,12 @@ public partial class MainWindow : Window
             MicCombo.Items.Add(new ComboBoxItem { Content = m.Name, Tag = m.Id });
         MicCombo.Items.Add(new ComboBoxItem { Content = "No microphone", Tag = MicOff });
 
-        EncoderBadge.Text = EncoderProfile.Current.Description;
+        foreach (var e in EncoderProfile.AvailableEncoders())
+            EncoderCombo.Items.Add(new ComboBoxItem { Content = e.Label, Tag = e.Value });
     }
+
+    private void UpdateEncoderBadge() =>
+        EncoderBadge.Text = EncoderProfile.For(_settings.Settings).Description;
 
     private void UpdateVideoHint()
     {
@@ -106,6 +110,8 @@ public partial class MainWindow : Window
         SelectByTag(FpsCombo, s.Fps);
         SelectByTag(MonitorCombo, s.MonitorIndex);
         SelectByTag(MicCombo, s.MicDeviceId ?? MicDefault, isMic: true);
+        SelectByTag(EncoderCombo, s.Encoder);
+        UpdateEncoderBadge();
 
         BufferLenSlider.Value = s.BufferSeconds;
         BitrateSlider.Value = s.BitrateMbps;
@@ -149,6 +155,14 @@ public partial class MainWindow : Window
         var micTag = (string)((ComboBoxItem)MicCombo.SelectedItem).Tag;
         s.MicDeviceId = micTag switch { MicDefault => null, MicOff => "", _ => micTag };
         UpdateVideoHint();
+        ApplyCaptureChange();
+    }
+
+    private void Encoder_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Settings.Encoder = (string)((ComboBoxItem)EncoderCombo.SelectedItem).Tag;
+        UpdateEncoderBadge();
         ApplyCaptureChange();
     }
 
