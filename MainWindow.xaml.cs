@@ -21,9 +21,12 @@ public partial class MainWindow : Window
     private readonly Action _saveClip;
     private readonly HotkeyService _hotkey;
     private readonly Action _rebuildEngine;
+    private readonly HotkeyService _fpsHotkey;
+    private readonly Action _toggleFpsOverlay;
 
     private bool _loading = true;
-    private bool _capturingHotkey;
+    /// <summary>Which binding the next keypress rebinds: "save", "fps", or null when not capturing.</summary>
+    private string? _capturingHotkey;
     private bool _wasRunning;
     private DateTime? _armedSince;
     private readonly DispatcherTimer _restartDebounce;
@@ -31,13 +34,16 @@ public partial class MainWindow : Window
 
     private Storyboard? _pulseStory;
 
-    public MainWindow(SettingsService settings, ICaptureEngine buffer, Action saveClip, HotkeyService hotkey, Action rebuildEngine)
+    public MainWindow(SettingsService settings, ICaptureEngine buffer, Action saveClip, HotkeyService hotkey,
+                      Action rebuildEngine, HotkeyService fpsHotkey, Action toggleFpsOverlay)
     {
         _settings = settings;
         _buffer = buffer;
         _saveClip = saveClip;
         _hotkey = hotkey;
         _rebuildEngine = rebuildEngine;
+        _fpsHotkey = fpsHotkey;
+        _toggleFpsOverlay = toggleFpsOverlay;
         InitializeComponent();
 
         _restartDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
@@ -132,6 +138,8 @@ public partial class MainWindow : Window
         ArmOnLaunchToggle.IsChecked = s.StartBufferOnLaunch;
 
         HotkeyText.Text = HotkeyService.Format(s.HotkeyMods, s.HotkeyVk);
+        FpsHotkeyText.Text = HotkeyService.Format(s.FpsHotkeyMods, s.FpsHotkeyVk);
+        FpsOverlayToggle.IsChecked = s.FpsOverlayEnabled;
         UpdateReadouts();
         UpdateVideoHint();
     }
@@ -341,16 +349,20 @@ public partial class MainWindow : Window
 
     // ---------------- hotkey rebind ----------------
 
-    private void Hotkey_Click(object sender, RoutedEventArgs e)
+    private void Hotkey_Click(object sender, RoutedEventArgs e) => BeginHotkeyCapture("save");
+
+    private void FpsHotkey_Click(object sender, RoutedEventArgs e) => BeginHotkeyCapture("fps");
+
+    private void BeginHotkeyCapture(string which)
     {
-        _capturingHotkey = true;
-        HotkeyText.Text = "press keys…";
-        HotkeyHint.Text = "Esc to cancel";
+        _capturingHotkey = which;
+        if (which == "save") { HotkeyText.Text = "press keys…"; HotkeyHint.Text = "Esc to cancel"; }
+        else { FpsHotkeyText.Text = "press keys…"; FpsHotkeyHint.Text = "Esc to cancel"; }
     }
 
     private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (!_capturingHotkey) return;
+        if (_capturingHotkey is null) return;
         e.Handled = true;
 
         if (e.Key == Key.Escape)
@@ -358,30 +370,60 @@ public partial class MainWindow : Window
             EndHotkeyCapture();
             return;
         }
-        if (HotkeyService.FromKeyEvent(e, out uint mods, out uint vk))
+        if (!HotkeyService.FromKeyEvent(e, out uint mods, out uint vk)) return;
+
+        var s = _settings.Settings;
+        bool fps = _capturingHotkey == "fps";
+        var target = fps ? _fpsHotkey : _hotkey;
+
+        if (target.Register(mods, vk))
         {
-            var s = _settings.Settings;
-            if (_hotkey.Register(mods, vk))
-            {
-                s.HotkeyMods = mods;
-                s.HotkeyVk = vk;
-                _settings.Save();
-            }
-            else
-            {
-                _hotkey.Register(s.HotkeyMods, s.HotkeyVk); // restore old
-                HotkeyHint.Text = "that combo is taken — try another";
-            }
-            EndHotkeyCapture();
+            if (fps) { s.FpsHotkeyMods = mods; s.FpsHotkeyVk = vk; }
+            else { s.HotkeyMods = mods; s.HotkeyVk = vk; }
+            _settings.Save();
         }
+        else
+        {
+            // Restore the previous binding and say why.
+            if (fps) { target.Register(s.FpsHotkeyMods, s.FpsHotkeyVk); FpsHotkeyHint.Text = "that combo is taken — try another"; }
+            else { target.Register(s.HotkeyMods, s.HotkeyVk); HotkeyHint.Text = "that combo is taken — try another"; }
+        }
+        EndHotkeyCapture();
     }
 
     private void EndHotkeyCapture()
     {
-        _capturingHotkey = false;
-        HotkeyText.Text = HotkeyService.Format(_settings.Settings.HotkeyMods, _settings.Settings.HotkeyVk);
+        _capturingHotkey = null;
+        var s = _settings.Settings;
+
+        HotkeyText.Text = HotkeyService.Format(s.HotkeyMods, s.HotkeyVk);
         if (HotkeyHint.Text == "Esc to cancel") HotkeyHint.Text = "click to rebind";
+
+        FpsHotkeyText.Text = HotkeyService.Format(s.FpsHotkeyMods, s.FpsHotkeyVk);
+        if (FpsHotkeyHint.Text == "Esc to cancel") FpsHotkeyHint.Text = "click to rebind";
+
         if (_buffer.IsRunning) ReflectBufferState();
+    }
+
+    // ---------------- fps overlay ----------------
+
+    private void FpsOverlay_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        // The checkbox and the hotkey drive the same toggle; only act when they disagree so
+        // ReflectFpsOverlayState (which writes IsChecked) can't bounce back into here.
+        if (FpsOverlayToggle.IsChecked == _settings.Settings.FpsOverlayEnabled) return;
+        _toggleFpsOverlay();
+    }
+
+    /// <summary>Called by App after the overlay is toggled from the hotkey or the tray.</summary>
+    public void ReflectFpsOverlayState(bool on)
+    {
+        if (FpsOverlayToggle.IsChecked == on) return;
+        bool wasLoading = _loading;
+        _loading = true;
+        FpsOverlayToggle.IsChecked = on;
+        _loading = wasLoading;
     }
 
     // ---------------- output / startup ----------------

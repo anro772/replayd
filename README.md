@@ -7,6 +7,9 @@ Replayd continuously keeps the **last _X_ seconds** of your screen + audio in a 
 buffer. Press a global hotkey and it instantly saves that window to a clip. Capture, downscale,
 and AV1 encode all run on the GPU's dedicated media engine, so it barely touches game FPS.
 
+It also has an optional **in-game FPS overlay** (numpad `*`) that shows your true frame rate,
+uncapped by your monitor's refresh — see [FPS overlay](#fps-overlay).
+
 ## How it works
 
 ```
@@ -34,10 +37,27 @@ badge in the **Video** panel.
 | **NVIDIA** (RTX 40 = AV1) | `av1_nvenc` → `hevc_nvenc` → `h264_nvenc` | `ddagrab → download → convert → nvenc`. |
 | Other / no HW encoder | `libx264` (CPU) | Software fallback. |
 
-**Color:** the desktop is full-range RGB. AMD's `av1_amf` converts it correctly straight from a D3D11
-texture, so AMD + *Native* is zero-copy on the GPU. Every scaled mode (and all NVIDIA/CPU paths) does an
-explicit, color-correct full→limited conversion. Replayd deliberately does **not** use `scale_d3d11` —
-it does a wrong range conversion that crushes the blacks.
+**Color:** the desktop is full-range RGB. AMD's `av1_amf` converts it straight from a D3D11 texture,
+honouring the `-color_range tv` Replayd passes, so AMD + *Native* is zero-copy on the GPU. Every scaled
+mode (and all NVIDIA/CPU paths) does an explicit, color-correct full→limited conversion. Replayd
+deliberately does **not** use `scale_d3d11` — it does a wrong range conversion that crushes the blacks.
+
+> ⚠️ **The ffmpeg version matters — use 8.x.** This path is narrow in both directions:
+>
+> | ffmpeg | AMF accepts BGRA | `ddagrab → av1_amf` | `-color_range tv` honoured |
+> |--------|------------------|---------------------|----------------------------|
+> | ≤ 7.x  | **no**           | **fails to start**  | n/a                        |
+> | 8.0 / 8.1 | yes           | works               | **yes** (black 16 / white 235) |
+> | 9.0+   | yes              | works               | **no** — full range tagged `pc` (black 1 / white 254) |
+>
+> On **7.x and older** the AMF encoders reject BGRA entirely (`Format of input frames context (bgra) is
+> not supported by AMF`), so ffmpeg exits immediately, `BufferEngine` restarts it 5 times and then
+> disarms the buffer — it looks like "nothing buffered, then it un-arms itself". On **9.0+** it runs but
+> emits full-range video, and players that assume limited range crush the darkest 16 levels to black.
+>
+> Also note `hevc_amf` is **not** range-correct on this direct path in any 8.x build tested (it emits
+> 1 / 254 `pc` while `av1_amf` emits 16 / 235 `tv`). The default `Encoder = "auto"` picks `av1_amf` on
+> AMD, so the default is fine; explicitly selecting **HEVC** will have crushed blacks.
 
 ## Requirements
 
@@ -45,8 +65,21 @@ it does a wrong range conversion that crushes the blacks.
 - A GPU with a hardware encoder (**AMD** AMF, **NVIDIA** NVENC) for best performance; otherwise it falls
   back to CPU `libx264`.
 - **.NET 9 Desktop Runtime** (framework-dependent build) — or use the self-contained installer, which bundles it.
-- **ffmpeg** with `ddagrab` and your GPU's encoder (a gyan.dev *full* build has them all).
+- **ffmpeg 8.x** with `ddagrab` and your GPU's encoder. **Not 7.x or older, not 9.0+** — see the color
+  warning above. Known-good: BtbN `n8.1.2-34-g9b6c8969e0`
+  (`ffmpeg-n8.1.2-34-g9b6c8969e0-win64-gpl-8.1.zip`), which is what the installer ships.
   Replayd finds ffmpeg in this order: `.\ffmpeg\ffmpeg.exe` next to the app → `PATH` → a winget gyan.dev install.
+
+  Verify a candidate binary before bundling it. This must run against **D3D11 BGRA frames** — testing
+  with software BGRA is misleading, because ffmpeg silently inserts a CPU `scale` filter that converts
+  the range correctly even on builds where AMF would not:
+
+  ```powershell
+  $src = "color=c=black:s=1920x1080:r=60:d=1,drawbox=x=960:y=0:w=960:h=1080:color=white:t=fill,format=bgra"
+  ffmpeg -init_hw_device d3d11va=hw -filter_hw_device hw -f lavfi -i $src -vf hwupload `
+    -c:v av1_amf -b:v 40M -color_range tv -colorspace bt709 -y probe.mp4   # must exit 0
+  ffprobe -v error -select_streams v:0 -show_entries stream=color_range -of csv=p=0 probe.mp4  # must print: tv
+  ```
 
 ## Build & run
 
@@ -62,8 +95,10 @@ dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 ```
 
-To bundle ffmpeg into the app, drop `ffmpeg.exe` at `.\ffmpeg\ffmpeg.exe` before publishing — the
-project copies it next to the output exe.
+Drop `ffmpeg.exe` at `.\ffmpeg\ffmpeg.exe` before building the installer — the Inno script ships it to
+`{app}\ffmpeg\`. Note the build does **not** copy it into the publish output, so a freshly published
+`Replayd.exe` run straight from `bin\...\publish\` will not find ffmpeg and will exit with an error
+dialog. To run the portable exe, copy the `ffmpeg\` folder next to it or put ffmpeg on `PATH`.
 
 ### Installer
 
@@ -71,6 +106,12 @@ Put `ffmpeg.exe` at `.\ffmpeg\ffmpeg.exe`, do the self-contained publish above, 
 
 ```
 "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\Replayd.iss
+```
+
+`ISCC.exe` is not always there — a `winget install JRSoftware.InnoSetup` lands it per-user instead:
+
+```powershell
+"$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\Replayd.iss
 ```
 
 Produces `installer\Output\Replayd-Setup-<ver>.exe` (per-user, no admin prompt).
@@ -84,7 +125,26 @@ Produces `installer\Output\Replayd-Setup-<ver>.exe` (per-user, no admin prompt).
   on the GPU. The scaled modes downscale on the CPU (correct color, a little more CPU).
 - **Audio** — microphone device, desktop volume, mic volume (mixed to one track).
 - **Save hotkey** — click to rebind (default `Ctrl + Alt + F10`). Works while a game has focus.
+- **FPS overlay** — toggle checkbox + its own rebindable hotkey (default numpad `*`). See below.
 - **Clips folder**, **Arm on launch**, **Run at startup**.
+
+## FPS overlay
+
+An optional counter that shows the foreground game's frame rate in the top-left corner. Toggle it
+with numpad `*` (rebindable), the tray menu, or the checkbox in the app.
+
+- **True present rate, uncapped by refresh.** It counts the game's `Present()` calls via ETW — the
+  same technique PresentMon/RivaTuner use — so a 240 fps game reads 240, not your monitor's Hz. This
+  is why it needs the helper service below; the earlier screen-capture approach was stuck at refresh rate.
+- **Runs off a small Windows service** (`ReplaydFps`) that the installer registers. An ETW session
+  needs admin, so the service holds that once at install; **Replayd itself stays non-elevated** with no
+  UAC prompt. A per-user install (no admin) skips the service and the overlay simply stays dark.
+- **Costs nothing when off**, and when on but not in a game it does no work at all.
+- **Borderless / windowed-fullscreen only**, like the capture. A true exclusive-fullscreen game
+  bypasses the Windows compositor, so no overlay (Replayd's, Steam's, Discord's) can draw over it
+  without injecting — which anti-cheats ban. Switch the game to Borderless and it appears.
+- Updates once a second; you may occasionally see a single frame read roughly double before it
+  settles — an artifact of ETW delivering present events in ~1 s batches.
 
 ## Notes & limitations
 

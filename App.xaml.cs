@@ -10,15 +10,25 @@ namespace Replayd;
 
 public partial class App : System.Windows.Application
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int processId);
+    private const int ATTACH_PARENT_PROCESS = -1;
+
     private const string MutexName = @"Local\Replayd.SingleInstance.v1";
     private const string ShowSignalName = @"Local\Replayd.Show.v1";
 
     private SettingsService _settings = null!;
     private ICaptureEngine _buffer = null!;
     private HotkeyService _hotkey = null!;
+    private HotkeyService _fpsHotkey = null!;
     private MainWindow _window = null!;
     private Forms.NotifyIcon _tray = null!;
     private Forms.ToolStripMenuItem _armItem = null!;
+    private Forms.ToolStripMenuItem _fpsItem = null!;
+
+    // Created lazily on first enable — a user who never turns the counter on pays nothing for it.
+    private FpsMeter? _fpsMeter;
+    private FpsOverlayWindow? _fpsOverlay;
 
     private Mutex? _singleInstance;
     private EventWaitHandle? _showSignal;
@@ -28,6 +38,37 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // FPS-counter service modes. This exe doubles as the elevated ETW host so the installer
+        // doesn't have to ship a second self-contained binary; all three exit before any UI exists.
+        //   --fps-service             run as the Windows service (SCM launches this)
+        //   --fps-console             run the service body in the foreground (elevated shell, for testing)
+        //   --install-fps-service     register + start the service (needs elevation)
+        //   --uninstall-fps-service   stop + remove it
+        if (e.Args.Any(a => a.Equals("--fps-service", StringComparison.OrdinalIgnoreCase)))
+        {
+            System.ServiceProcess.ServiceBase.Run(new Services.Fps.FpsService());
+            Shutdown();
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--fps-console", StringComparison.OrdinalIgnoreCase)))
+        {
+            AttachConsole(ATTACH_PARENT_PROCESS);   // WinExe has no console of its own
+            Shutdown(Services.Fps.FpsService.RunConsole());
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--install-fps-service", StringComparison.OrdinalIgnoreCase)))
+        {
+            int rc = Services.Fps.FpsService.Install(Environment.ProcessPath ?? "");
+            Shutdown(rc);
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--uninstall-fps-service", StringComparison.OrdinalIgnoreCase)))
+        {
+            Services.Fps.FpsService.Uninstall();
+            Shutdown();
+            return;
+        }
 
         // Dev hooks (Stage 2 correctness gates), result written to %TEMP%\replayd_captest.log:
         //   --wgctest  <png>          capture one WGC frame → PNG
@@ -94,13 +135,18 @@ public partial class App : System.Windows.Application
         _hotkey.Pressed += () => Dispatcher.Invoke(SaveClip);
         _hotkey.Register(_settings.Settings.HotkeyMods, _settings.Settings.HotkeyVk);
 
-        _window = new MainWindow(_settings, _buffer, SaveClip, _hotkey, RebuildEngine);
+        _fpsHotkey = new HotkeyService(0xB0B1);
+        _fpsHotkey.Pressed += () => Dispatcher.Invoke(ToggleFpsOverlay);
+        _fpsHotkey.Register(_settings.Settings.FpsHotkeyMods, _settings.Settings.FpsHotkeyVk);
+
+        _window = new MainWindow(_settings, _buffer, SaveClip, _hotkey, RebuildEngine, _fpsHotkey, ToggleFpsOverlay);
         SetupTray();
 
         if (_settings.Settings.StartBufferOnLaunch)
             _buffer.Start();
 
         OnBufferStateChanged();
+        ApplyFpsOverlay();
 
         if (!startMinimized)
             _window.Show();
@@ -142,6 +188,13 @@ public partial class App : System.Windows.Application
         menu.Items.Add(_armItem);
         menu.Items.Add("Save clip now", null, (_, _) => SaveClip());
         menu.Items.Add(new Forms.ToolStripSeparator());
+        _fpsItem = new Forms.ToolStripMenuItem("FPS overlay", null, (_, _) => ToggleFpsOverlay())
+        {
+            CheckOnClick = false,
+            Checked = _settings.Settings.FpsOverlayEnabled,
+        };
+        menu.Items.Add(_fpsItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Open clips folder", null, (_, _) => OpenClipsFolder());
         menu.Items.Add("Open Replayd", null, (_, _) => ShowWindow());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -168,6 +221,68 @@ public partial class App : System.Windows.Application
         if (_buffer.IsRunning) _buffer.Stop();
         else _buffer.Start();
         OnBufferStateChanged();
+    }
+
+    // ---------------- fps overlay ----------------
+
+    /// <summary>Flip the counter on/off and remember the choice. Bound to the overlay hotkey, the
+    /// tray item and the main-window checkbox.</summary>
+    public void ToggleFpsOverlay()
+    {
+        _settings.Settings.FpsOverlayEnabled = !_settings.Settings.FpsOverlayEnabled;
+        _settings.Save();
+        ApplyFpsOverlay();
+    }
+
+    /// <summary>Brings the meter/overlay in line with the current setting.</summary>
+    private void ApplyFpsOverlay()
+    {
+        bool on = _settings.Settings.FpsOverlayEnabled;
+
+        if (on)
+        {
+            if (_fpsOverlay is null)
+            {
+                _fpsOverlay = new FpsOverlayWindow();
+                // Realise the HWND without showing it, so the ex-styles and the capture-exclusion
+                // flag are in place and we can position it before its first Show (no corner flash).
+                new System.Windows.Interop.WindowInteropHelper(_fpsOverlay).EnsureHandle();
+                _fpsMeter = new FpsMeter();
+                _fpsMeter.Updated += OnFpsUpdated;
+                _fpsMeter.ActiveChanged += OnFpsActiveChanged;
+            }
+            _fpsMeter!.Start();
+        }
+        else
+        {
+            _fpsMeter?.Stop();      // also tears down the capture session
+            _fpsOverlay?.Hide();
+        }
+
+        if (_fpsItem is not null) _fpsItem.Checked = on;
+        _window?.ReflectFpsOverlayState(on);
+    }
+
+    // Both handlers arrive on the UI thread — FpsMeter is driven by a DispatcherTimer.
+    private void OnFpsUpdated(int fps)
+    {
+        _fpsOverlay?.SetFps(fps);
+        _fpsOverlay?.Reposition();   // stay on top of games that raise themselves
+    }
+
+    private void OnFpsActiveChanged(bool active, FpsMeter.RECT monitor)
+    {
+        if (_fpsOverlay is null) return;
+        if (active)
+        {
+            _fpsOverlay.MoveToMonitor(monitor);
+            _fpsOverlay.Show();
+            _fpsOverlay.Reposition();   // WPF re-applies its own Left/Top on Show; win that race
+        }
+        else
+        {
+            _fpsOverlay.Hide();
+        }
     }
 
     private void OnBufferStateChanged()
@@ -239,6 +354,9 @@ public partial class App : System.Windows.Application
         _settings.Save();
 
         _hotkey?.Dispose();
+        _fpsHotkey?.Dispose();
+        _fpsMeter?.Dispose();
+        try { _fpsOverlay?.Close(); } catch { }
         _buffer?.Dispose();
 
         if (_tray is not null)

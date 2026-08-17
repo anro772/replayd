@@ -13,13 +13,16 @@ public sealed class HotkeyService : IDisposable
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8;
     private const uint MOD_NOREPEAT = 0x4000;
     private const int WM_HOTKEY = 0x0312;
-    private const int HotkeyId = 0xB0B0;
 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    private readonly int _id;
     private HwndSource? _src;
     private bool _registered;
+
+    /// <summary>Each instance owns one binding; give every instance a distinct id.</summary>
+    public HotkeyService(int id = 0xB0B0) => _id = id;
 
     /// <summary>Raised when the hotkey fires.</summary>
     public event Action? Pressed;
@@ -30,7 +33,7 @@ public sealed class HotkeyService : IDisposable
         {
             if (_src is null)
             {
-                var p = new HwndSourceParameters("replayd-hotkey")
+                var p = new HwndSourceParameters($"replayd-hotkey-{_id:X}")
                 {
                     Width = 0,
                     Height = 0,
@@ -47,15 +50,15 @@ public sealed class HotkeyService : IDisposable
     public bool Register(uint mods, uint vk)
     {
         var hwnd = Source.Handle;
-        if (_registered) { UnregisterHotKey(hwnd, HotkeyId); _registered = false; }
+        if (_registered) { UnregisterHotKey(hwnd, _id); _registered = false; }
         if (vk == 0) return false;
-        _registered = RegisterHotKey(hwnd, HotkeyId, mods | MOD_NOREPEAT, vk);
+        _registered = RegisterHotKey(hwnd, _id, mods | MOD_NOREPEAT, vk);
         return _registered;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        if (msg == WM_HOTKEY && wParam.ToInt32() == _id)
         {
             Pressed?.Invoke();
             handled = true;
@@ -71,9 +74,24 @@ public sealed class HotkeyService : IDisposable
         if ((mods & MOD_ALT) != 0) parts.Add("Alt");
         if ((mods & MOD_SHIFT) != 0) parts.Add("Shift");
         if ((mods & MOD_WIN) != 0) parts.Add("Win");
-        var key = KeyInterop.KeyFromVirtualKey((int)vk);
-        parts.Add(key == Key.None ? $"0x{vk:X}" : key.ToString());
+        parts.Add(KeyName(vk));
         return string.Join(" + ", parts);
+    }
+
+    /// <summary>Friendly key name; the numpad keys get symbols instead of WPF's "Multiply"/"Add"/etc.</summary>
+    private static string KeyName(uint vk)
+    {
+        switch (vk)
+        {
+            case 0x6A: return "Numpad *";
+            case 0x6B: return "Numpad +";
+            case 0x6D: return "Numpad −";
+            case 0x6E: return "Numpad .";
+            case 0x6F: return "Numpad /";
+            case >= 0x60 and <= 0x69: return $"Numpad {vk - 0x60}";
+        }
+        var key = KeyInterop.KeyFromVirtualKey((int)vk);
+        return key == Key.None ? $"0x{vk:X}" : key.ToString();
     }
 
     /// <summary>Converts a WPF key event into (modifier flags, virtual key). Returns false for modifier-only.</summary>
@@ -100,7 +118,7 @@ public sealed class HotkeyService : IDisposable
         {
             if (_src is not null)
             {
-                if (_registered) UnregisterHotKey(_src.Handle, HotkeyId);
+                if (_registered) UnregisterHotKey(_src.Handle, _id);
                 _src.RemoveHook(WndProc);
                 _src.Dispose();
             }

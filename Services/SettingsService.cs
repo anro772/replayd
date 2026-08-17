@@ -51,6 +51,14 @@ public sealed class AppSettings
     /// <summary>Virtual-key code. Default VK_F10 (0x79).</summary>
     public uint HotkeyVk { get; set; } = 0x79;
 
+    // --- fps overlay ---
+    /// <summary>Whether the in-game FPS counter is armed (remembered across restarts).</summary>
+    public bool FpsOverlayEnabled { get; set; }
+    /// <summary>Modifier flags for the overlay toggle. Default none.</summary>
+    public uint FpsHotkeyMods { get; set; } = 0;
+    /// <summary>Virtual-key code for the overlay toggle. Default VK_MULTIPLY (numpad *).</summary>
+    public uint FpsHotkeyVk { get; set; } = 0x6A;
+
     // --- window bounds ---
     public double? WinWidth { get; set; }
     public double? WinHeight { get; set; }

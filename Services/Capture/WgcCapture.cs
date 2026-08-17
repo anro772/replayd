@@ -64,6 +64,9 @@ public sealed class WgcCapture : IDisposable
             _rtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _item.Size);
         _session = _pool.CreateCaptureSession(_item);
         try { _session.IsCursorCaptureEnabled = true; } catch { }
+        // Suppress the yellow capture outline — otherwise it frames the screen the whole time the
+        // buffer is armed, and gets recorded into every saved clip.
+        WgcBorder.TryHide(_session);
         _session.StartCapture();
     }
 

@@ -135,6 +135,17 @@
                                 </Button>
                                 <TextBlock x:Name="HotkeyHint" Text="click to rebind" FontSize="10.5"
                                            Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,3,2,0" />
+
+                                <TextBlock Text="FPS OVERLAY" Style="{StaticResource Eyebrow}"
+                                           HorizontalAlignment="Right" Margin="0,14,0,0" />
+                                <Button x:Name="FpsHotkeyButton" Style="{StaticResource GhostButton}" Margin="0,4,0,0"
+                                        Padding="12,7" Click="FpsHotkey_Click" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="FpsHotkeyText" Text="Numpad *"
+                                               FontFamily="Consolas, Cascadia Mono" FontSize="13"
+                                               Foreground="{StaticResource AccentBrush}" />
+                                </Button>
+                                <TextBlock x:Name="FpsHotkeyHint" Text="click to rebind" FontSize="10.5"
+                                           Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,3,2,0" />
                             </StackPanel>
                         </Grid>
 
@@ -327,14 +338,17 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                             <TextBlock x:Name="LastClipText" Text="No clips saved yet." FontSize="12"
                                        Foreground="{StaticResource MutedBrush}" Cursor="Hand" MouseLeftButtonUp="LastClip_Click" />
                         </StackPanel>
-                        <CheckBox x:Name="ArmOnLaunchToggle" Grid.Column="1" Content="Arm on launch" VerticalAlignment="Center"
+                        <CheckBox x:Name="FpsOverlayToggle" Grid.Column="1" Content="FPS overlay" VerticalAlignment="Center"
+                                  Margin="0,0,18,0" Checked="FpsOverlay_Changed" Unchecked="FpsOverlay_Changed" />
+                        <CheckBox x:Name="ArmOnLaunchToggle" Grid.Column="2" Content="Arm on launch" VerticalAlignment="Center"
                                   Margin="0,0,18,0" Checked="ArmOnLaunch_Changed" Unchecked="ArmOnLaunch_Changed" />
-                        <CheckBox x:Name="StartupToggle" Grid.Column="2" Content="Run at startup" VerticalAlignment="Center"
+                        <CheckBox x:Name="StartupToggle" Grid.Column="3" Content="Run at startup" VerticalAlignment="Center"
                                   Checked="Startup_Changed" Unchecked="Startup_Changed" />
                     </Grid>
                 </Border>
